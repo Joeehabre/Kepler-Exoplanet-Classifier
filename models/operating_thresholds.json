@@ -1,0 +1,30 @@
+{
+  "high-recall": {
+    "label": "High-Recall Screening",
+    "threshold": 0.4295,
+    "target_criterion": "Dev Cal Recall >= 95%",
+    "dev_precision": 0.9092,
+    "dev_recall": 0.9507
+  },
+  "balanced": {
+    "label": "Balanced Default",
+    "threshold": 0.5,
+    "target_criterion": "Fixed p >= 0.50",
+    "dev_precision": 0.9183,
+    "dev_recall": 0.9234
+  },
+  "high-precision": {
+    "label": "High-Precision Follow-Up",
+    "threshold": 0.7211,
+    "target_criterion": "Dev Cal Precision >= 95%",
+    "dev_precision": 0.9517,
+    "dev_recall": 0.8631
+  },
+  "ultra-pure": {
+    "label": "Ultra-Pure Spectroscopy",
+    "threshold": 0.9077,
+    "target_criterion": "Dev Cal Precision >= 98%",
+    "dev_precision": 0.981,
+    "dev_recall": 0.7518
+  }
+}
