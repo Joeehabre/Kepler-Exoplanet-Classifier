@@ -27,8 +27,6 @@ htmlcov/
 Thumbs.db
 ~$*
 
-# Editors & local tooling
+# Editors
 .vscode/
 .idea/
-.claude/
-.local/
