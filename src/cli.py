@@ -40,6 +40,17 @@ MODEL_LABELS = (
 )
 
 
+def _positive_int(value: str) -> int:
+    """Parse a command-line count that must be greater than zero."""
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
 def _base_columns(ensemble: LoadedEnsemble) -> list[str]:
     return [
         col
@@ -236,6 +247,8 @@ def batch_predict_dataframe(
     mode: str = "high-precision",
 ) -> pd.DataFrame:
     """Score a DataFrame of KOI candidates and attach calibrated tiers and top SHAP driver."""
+    if raw_df.empty:
+        raise ValueError("Input CSV has no data rows to score")
     if mode not in points:
         raise ValueError(f"Unknown operating mode '{mode}'. Valid: {list(points)}")
 
@@ -273,9 +286,22 @@ def run_predict(args: argparse.Namespace) -> int:
         print(f"Input CSV not found: {args.input}", file=sys.stderr)
         return 1
 
-    raw_df = pd.read_csv(args.input, comment="#")
-    if args.limit is not None and args.limit > 0:
+    same_path = args.input.resolve() == args.output.resolve()
+    same_file = args.output.exists() and args.input.samefile(args.output)
+    if same_path or same_file:
+        print("Input and output paths must refer to different files.", file=sys.stderr)
+        return 1
+
+    try:
+        raw_df = pd.read_csv(args.input, comment="#")
+    except pd.errors.EmptyDataError:
+        print(f"Input CSV is empty or has no header: {args.input}", file=sys.stderr)
+        return 1
+    if args.limit is not None:
         raw_df = raw_df.head(args.limit).reset_index(drop=True)
+    if raw_df.empty:
+        print(f"Input CSV has no data rows to score: {args.input}", file=sys.stderr)
+        return 1
 
     ensemble = LoadedEnsemble.from_directory(args.models_dir)
     thresholds_path = Path(args.models_dir) / "operating_thresholds.json"
@@ -283,7 +309,11 @@ def run_predict(args: argparse.Namespace) -> int:
         thresholds_path if thresholds_path.exists() else DEFAULT_THRESHOLDS_PATH
     )
 
-    scored = batch_predict_dataframe(raw_df, ensemble, points, mode=args.mode)
+    try:
+        scored = batch_predict_dataframe(raw_df, ensemble, points, mode=args.mode)
+    except ValueError as exc:
+        print(f"Could not score input CSV: {exc}", file=sys.stderr)
+        return 1
     args.output.parent.mkdir(parents=True, exist_ok=True)
     scored.to_csv(args.output, index=False)
 
@@ -294,8 +324,9 @@ def run_predict(args: argparse.Namespace) -> int:
         f"(threshold={pt.threshold:.4f}) -> {n_flagged:,} flagged for follow-up."
     )
     tier_counts = scored["confidence_tier"].value_counts()
+    tier_width = max(30, *(len(str(tier_name)) for tier_name in tier_counts.index))
     for tier_name, count in tier_counts.items():
-        print(f"  {tier_name:<30} : {int(count):,}")
+        print(f"  {tier_name:<{tier_width}} : {int(count):,}")
     print(f"Saved predictions to {args.output}")
     return 0
 
@@ -313,7 +344,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_eval.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
     p_eval.add_argument("--models-dir", type=Path, default=DEFAULT_MODELS_DIR)
-    p_eval.add_argument("--top-features", type=int, default=10)
+    p_eval.add_argument("--top-features", type=_positive_int, default=10)
 
     p_insp = sub.add_parser(
         "inspect",
@@ -325,7 +356,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="KOI or Kepler ID (e.g. K00752.01 or 'Kepler-227 b').",
     )
     p_insp.add_argument("--explain", action="store_true", help="Show top TreeSHAP feature drivers.")
-    p_insp.add_argument("--top-k", type=int, default=8, help="Number of SHAP drivers to display.")
+    p_insp.add_argument(
+        "--top-k",
+        type=_positive_int,
+        default=8,
+        help="Number of SHAP drivers to display.",
+    )
     p_insp.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
     p_insp.add_argument("--models-dir", type=Path, default=DEFAULT_MODELS_DIR)
 
@@ -341,7 +377,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="high-precision",
         help="Operating threshold mode (default: high-precision).",
     )
-    p_pred.add_argument("--limit", type=int, default=None, help="Optional max rows to score.")
+    p_pred.add_argument(
+        "--limit",
+        type=_positive_int,
+        default=None,
+        help="Optional positive maximum number of rows to score.",
+    )
     p_pred.add_argument("--models-dir", type=Path, default=DEFAULT_MODELS_DIR)
 
     return parser

@@ -175,11 +175,11 @@ def load_operating_points(
 
 
 def assign_confidence_tier(prob: float, points: Dict[str, OperatingPoint]) -> str:
-    """Assign a human-readable vetting confidence tier from calibrated ensemble probability."""
+    """Assign a tier that describes the development-calibrated threshold target."""
     if prob >= points["ultra-pure"].threshold:
-        return "Ultra-Pure (>=98% Prec)"
+        return "Ultra-Pure (98% precision target)"
     if prob >= points["high-precision"].threshold:
-        return "High-Precision (>=95% Prec)"
+        return "High-Precision (95% precision target)"
     if prob >= points["balanced"].threshold:
         return "Standard Candidate (>=0.50)"
     if prob >= points["high-recall"].threshold:

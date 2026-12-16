@@ -14,7 +14,7 @@ from src.calibration import (
     fit_temperature_scaling,
     load_operating_points,
 )
-from src.cli import batch_predict_dataframe, main as cli_main
+from src.cli import batch_predict_dataframe, build_parser, main as cli_main, run_predict
 from src.data import (
     DEFAULT_DATA_PATH,
     ID_METADATA_COLS,
@@ -56,11 +56,26 @@ def loaded_ensemble():
 def test_dataset_counts_and_zero_host_star_overlap(koi_splits):
     df, df_dev, df_test = koi_splits
     assert len(df) == 9564
+    assert int(df["target"].sum()) == 4725
     assert len(df_dev) == 7662
     assert len(df_test) == 1902
     assert df_dev["kepid"].nunique() == 6571
     assert df_test["kepid"].nunique() == 1643
     assert set(df_dev["kepid"]).isdisjoint(set(df_test["kepid"]))
+
+
+@pytest.mark.parametrize(
+    ("disposition", "error_detail"),
+    [("UNREVIEWED", "unknown values"), (None, "missing values")],
+)
+def test_dataset_loader_rejects_unknown_or_missing_dispositions(
+    tmp_path, disposition, error_detail
+):
+    path = tmp_path / "invalid_dispositions.csv"
+    pd.DataFrame({"kepid": [1], "koi_disposition": [disposition]}).to_csv(path, index=False)
+
+    with pytest.raises(ValueError, match=error_detail):
+        load_koi_dataset(path)
 
 
 def test_feature_audit_excludes_leakage_and_metadata(koi_splits):
@@ -129,7 +144,11 @@ def test_operating_point_threshold_calibration():
     assert points["high-precision"].dev_precision >= 0.95
     assert points["ultra-pure"].dev_precision >= 0.98
     assert points["high-recall"].dev_recall >= 0.95
-    assert assign_confidence_tier(0.999, points).startswith("Ultra-Pure")
+    assert assign_confidence_tier(0.999, points) == "Ultra-Pure (98% precision target)"
+    assert (
+        assign_confidence_tier(points["high-precision"].threshold, points)
+        == "High-Precision (95% precision target)"
+    )
     assert assign_confidence_tier(0.001, points) == "Likely False Positive"
 
 
@@ -208,3 +227,58 @@ def test_batch_predict_handles_unlabeled_kois_and_cli(koi_splits, loaded_ensembl
     assert len(pd.read_csv(out_csv)) == 12
 
     assert cli_main(["inspect", "K00752.01", "--explain", "--top-k", "4"]) == 0
+
+
+def test_predict_refuses_to_overwrite_its_input(tmp_path, capsys):
+    input_path = tmp_path / "source.csv"
+    input_path.write_text("kepoi_name\nK00752.01\n", encoding="utf-8")
+    original = input_path.read_text(encoding="utf-8")
+    args = build_parser().parse_args([
+        "predict",
+        "--input",
+        str(input_path),
+        "--output",
+        str(input_path),
+    ])
+
+    assert run_predict(args) == 1
+    assert input_path.read_text(encoding="utf-8") == original
+    assert "different files" in capsys.readouterr().err
+
+
+def test_predict_reports_empty_csv_without_creating_output(tmp_path, capsys):
+    input_path = tmp_path / "empty.csv"
+    output_path = tmp_path / "scored.csv"
+    input_path.write_text("", encoding="utf-8")
+    args = build_parser().parse_args([
+        "predict",
+        "--input",
+        str(input_path),
+        "--output",
+        str(output_path),
+    ])
+
+    assert run_predict(args) == 1
+    assert not output_path.exists()
+    assert "empty or has no header" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("command", "option"),
+    [
+        ("predict", "--limit"),
+        ("inspect", "--top-k"),
+        ("evaluate", "--top-features"),
+    ],
+)
+@pytest.mark.parametrize("value", ["0", "-2"])
+def test_cli_rejects_non_positive_counts(command, option, value):
+    base_args = {
+        "predict": ["predict", "--input", "input.csv", "--output", "output.csv"],
+        "inspect": ["inspect", "K00752.01"],
+        "evaluate": ["evaluate"],
+    }
+
+    with pytest.raises(SystemExit) as exc_info:
+        build_parser().parse_args([*base_args[command], option, value])
+    assert exc_info.value.code == 2

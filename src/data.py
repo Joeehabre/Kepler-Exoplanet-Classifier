@@ -59,7 +59,22 @@ def load_koi_dataset(csv_path: Path | str = DEFAULT_DATA_PATH) -> pd.DataFrame:
     if missing:
         raise ValueError(f"Missing required KOI columns: {sorted(missing)}")
 
-    target = (df["koi_disposition"] != "FALSE POSITIVE").astype(int).rename("target")
+    disposition = df["koi_disposition"].astype("string").str.strip().str.upper()
+    valid_dispositions = {"FALSE POSITIVE", "CONFIRMED", "CANDIDATE"}
+    unknown = sorted(set(disposition.dropna().unique()) - valid_dispositions)
+    missing_count = int(disposition.isna().sum())
+    if unknown or missing_count:
+        details = []
+        if unknown:
+            details.append(f"unknown values: {unknown}")
+        if missing_count:
+            details.append(f"missing values: {missing_count}")
+        raise ValueError(
+            "Unexpected koi_disposition values (" + "; ".join(details) + "). "
+            "Expected only FALSE POSITIVE, CONFIRMED, or CANDIDATE."
+        )
+
+    target = disposition.isin({"CONFIRMED", "CANDIDATE"}).astype(int).rename("target")
     return pd.concat([df, target], axis=1)
 
 

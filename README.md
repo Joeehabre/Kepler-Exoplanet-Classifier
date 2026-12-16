@@ -118,6 +118,13 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+For Linux CPU-only environments, use these commands instead of the `pip install -r requirements.txt` line above to avoid pulling in GPU runtime libraries (the CI workflow uses this approach):
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+pip install -r requirements.txt
+```
+
 ### 1. Reproduce the locked held-out test benchmark (~1 second on CPU)
 
 ```bash
@@ -134,7 +141,7 @@ python main.py inspect K00752.01 --explain
 KOI Object      : K00752.01 (Kepler-227 b)
 Host Star (KIC) : 10797460
 Archive Status  : CONFIRMED
-Confidence Tier : Ultra-Pure (>=98% Prec)
+Confidence Tier : Ultra-Pure (98% precision target)
 Transit Profile : period=9.488 d | Rp=2.26 R_earth | depth=615.8 ppm | SNR=35.8
 ----------------------------------------------------------------
 XGBoost (Tuned, depth=6, lr=0.03)         : 0.9988  (Potential Exoplanet)
